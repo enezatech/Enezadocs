@@ -63,6 +63,23 @@ def resolve_token(raw: str):
     return token
 
 
+def force_https(base_url: str) -> str:
+    """Upgrade ``http://`` to ``https://`` unless the host is local.
+
+    Behind a TLS-terminating proxy Django sees plain HTTP, so
+    ``build_absolute_uri`` yields ``http://``; bearer tokens must not be
+    advertised over cleartext HTTP.
+    """
+    from urllib.parse import urlsplit
+
+    if not base_url.lower().startswith("http://"):
+        return base_url
+    host = (urlsplit(base_url).hostname or "").lower()
+    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".localhost"):
+        return base_url
+    return "https://" + base_url[len("http://"):]
+
+
 def build_client_config(token, base_url: str) -> dict:
     """Return the Kilo ``mcp`` client config for ``token``.
 
@@ -72,7 +89,7 @@ def build_client_config(token, base_url: str) -> dict:
     """
     server = token.server
     mcp_path = getattr(settings, "MCP_PATH", "/mcp") or "/mcp"
-    url = f"{base_url.rstrip('/')}/{mcp_path.strip('/')}/{server.slug}/"
+    url = f"{force_https(base_url).rstrip('/')}/{mcp_path.strip('/')}/{server.slug}/"
     key = f"{server.site.slug}-{server.slug}"
     return {
         "mcp": {

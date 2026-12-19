@@ -134,6 +134,41 @@ def query_documents(source, query, allowed_paths=None):
     return results
 
 
+def has_index(source):
+    return DocumentationSearchDocument.objects.filter(source=source).exists()
+
+
+def scan_documents(service, paths, query, limit=50):
+    """Fallback search used when the index is empty: BM25 over raw pages."""
+    tokens = tokenize(query)
+    if not tokens:
+        return []
+    docs, meta = [], {}
+    for path in sorted(paths):
+        raw = service.get_raw(path)
+        if raw is None:
+            continue
+        metadata, body = parse_frontmatter(raw)
+        title = str(metadata.get("title") or "").strip() or title_from_name(path)
+        text = plain_text(body)
+        docs.append((path, tokenize(f"{title} {text}")))
+        meta[path] = (title, str(metadata.get("description") or "").strip(), text)
+    scores = _bm25_scores(docs, tokens)
+    results = []
+    for path, score in sorted(scores.items(), key=lambda item: -item[1])[:limit]:
+        title, description, text = meta[path]
+        results.append(
+            {
+                "score": round(score, 6),
+                "title": title,
+                "path": path,
+                "description": description,
+                "snippet": text[:300],
+            },
+        )
+    return results
+
+
 def add_snippets(source, results, query, max_chars=300):
     """Attach the best-matching chunk ``heading`` and ``snippet`` to each result."""
     tokens = set(tokenize(query))

@@ -69,3 +69,16 @@ class ScopedDocumentationTests(TestCase):
 
     def test_search_limit_clamped(self):
         self.assertEqual(self._scoped().search("install", limit=-5) , self._scoped().search("install", limit=1))
+
+    def test_search_falls_back_without_index(self):
+        results = self._scoped().search("install")
+        self.assertEqual([r["path"] for r in results], ["Dev/guide"])
+
+
+class ClientConfigTests(TestCase):
+    def test_force_https(self):
+        from documentation.services.mcp_tokens import force_https
+
+        self.assertEqual(force_https("http://docs.example.com"), "https://docs.example.com")
+        self.assertEqual(force_https("http://127.0.0.1:8000"), "http://127.0.0.1:8000")
+        self.assertEqual(force_https("https://a.b"), "https://a.b")

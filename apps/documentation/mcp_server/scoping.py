@@ -7,7 +7,7 @@ from typing import Optional
 from documentation.services.base import NavigationNode
 from documentation.services.documentation import DocumentationService
 from documentation.services.navigation import flatten
-from documentation.services.search import add_snippets, query_documents
+from documentation.services.search import add_snippets, has_index, query_documents, scan_documents
 
 MAX_SEARCH_LIMIT = 50
 
@@ -119,7 +119,11 @@ class ScopedDocumentation:
             self.scope.site.source,
             query,
             allowed_paths=allowed,
-        )[:limit]
+        )
+        if not results and allowed and not has_index(self.scope.site.source):
+            # Search index not built yet: scan the readable pages directly.
+            results = scan_documents(self.service, allowed, query)
+        results = results[:limit]
         return add_snippets(self.scope.site.source, results, query)
 
     def list_documents(self, prefix: str = "") -> list[dict]:
