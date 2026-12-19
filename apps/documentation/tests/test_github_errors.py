@@ -57,3 +57,21 @@ class GitHubTests(TestCase):
         with mock.patch("requests.get", return_value=_resp(401)):
             rebuild_from_provider_tree(self.site, tree)
         self.assertEqual(self.site.nodes.get().access, "private")
+
+
+class BuildIndexCommandTests(TestCase):
+    def test_if_missing_skips_indexed(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from documentation.models import DocumentationSearchDocument
+
+        source = DocumentationSource.objects.create(
+            name="l", source_type=DocumentationSource.SourceType.LOCAL,
+        )
+        DocumentationSite.objects.create(name="S", slug="s", source=source)
+        DocumentationSearchDocument.objects.create(source=source, path="a", title="a")
+        out = StringIO()
+        call_command("build_docs_index", "--if-missing", stdout=out)
+        self.assertIn("Skipped s", out.getvalue())
