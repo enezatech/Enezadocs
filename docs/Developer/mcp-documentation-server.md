@@ -102,7 +102,8 @@ used when the server is created.
 | --- | --- |
 | `get_scope` | Report the server and the site/section/group the token can read. |
 | `get_navigation` | Return the scoped navigation tree. |
-| `search_docs` | Hybrid search (BM25/FTS5 + embeddings) restricted to the scope. |
+| `list_documents` | Flat list of every readable page (title, path); optional `prefix`. |
+| `search_docs` | Hybrid search restricted to the scope. Results include `heading` and `snippet`; `limit` is 1-50; optional `path_prefix`. |
 | `get_document_meta` | Return a page's metadata and outline (headings, neighbours, sizes) without the body. |
 | `get_document` | Read a page by path, markdown by default. |
 | `get_document_section` | Read a single markdown section of a page by heading id or text. |
@@ -159,8 +160,10 @@ are computed on the server and never sent to a third party.
 
 ## Notes
 
-- Re-importing the navigation structure from a provider recreates `DocumentationNode` rows.
-  A server's `section`/`group` references are set to `NULL` on delete, so re-check a server's
-  scope after a structure rebuild.
+- Re-importing the navigation structure recreates `DocumentationNode` rows. Each server keeps
+  a `scope_path` snapshot of its folder, so a scoped server stays restricted after a rebuild
+  (it no longer widens to the whole site). To widen deliberately, clear Section/Group in admin.
+- Document paths are tolerant: `x.md`, a leading `/`, `docs://x`, slug paths and different
+  casing resolve to the in-scope page; unknown paths return close-match suggestions.
 - The web app, search index, and access rules are unchanged; MCP only adds scoped, read-only
   views.

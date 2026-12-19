@@ -23,8 +23,40 @@ CONTENT_FORMATS = ("markdown", "html")
 _MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 
 
+INSTRUCTIONS = (
+    "Read-only documentation server. Every tool is limited to the scope of your "
+    "token. Suggested workflow: get_scope (what you can read) -> search_docs "
+    "(find pages; results carry path, heading and snippet) or list_documents / "
+    "get_navigation (browse) -> get_document_meta (outline) -> "
+    "get_document_section (one heading) or get_document (whole page, paginated "
+    "via next_offset). Always pass paths exactly as returned by these tools."
+)
+
+
 def create_server(name: str | None = None):
-    return _ServerClass(name or "Enezadocs")
+    try:
+        return _ServerClass(name or "Enezadocs", instructions=INSTRUCTIONS)
+    except TypeError:
+        return _ServerClass(name or "Enezadocs")
+
+
+def _read_only():
+    try:
+        from mcp.types import ToolAnnotations
+
+        return {"annotations": ToolAnnotations(readOnlyHint=True, idempotentHint=True)}
+    except Exception:
+        return {}
+
+
+_RO = _read_only()
+
+
+def _tool():
+    try:
+        return mcp.tool(**_RO)
+    except TypeError:
+        return mcp.tool()
 
 
 mcp = create_server()
@@ -114,9 +146,12 @@ def _metadata(document) -> dict:
 
 
 def _load(path: str):
-    document = _scoped().document(path)
+    scoped = _scoped()
+    document = scoped.document(path)
     if document is None:
-        raise ValueError(f"Document not found or out of scope: {path}")
+        hint = scoped.suggest(path)
+        extra = f" Did you mean: {', '.join(hint)}?" if hint else " Use search_docs or list_documents to find valid paths."
+        raise ValueError(f"Document not found or out of scope: {path}.{extra}")
     return document
 
 
@@ -175,25 +210,39 @@ def _match_heading(headings: list[dict], heading: str):
     return None
 
 
-@mcp.tool()
+@_tool()
 def get_scope() -> dict:
     """Return the site, section, and group this MCP token can read."""
     return _scoped().get_scope_dict()
 
 
-@mcp.tool()
+@_tool()
 def get_navigation() -> list:
     """Return the documentation navigation tree within this token's scope."""
     return [node.to_dict() for node in _scoped().tree()]
 
 
-@mcp.tool()
-def search_docs(query: str, limit: int = 20) -> list:
-    """Search documentation within this token's scope."""
-    return _scoped().search(query, limit=limit)
+@_tool()
+def search_docs(query: str, limit: int = 20, path_prefix: str = "") -> list:
+    """Search documentation within this token's scope.
+
+    Returns up to ``limit`` (1-50) results with ``title``, ``path``,
+    ``description`` and, when available, the best-matching ``heading`` and a
+    ``snippet``. ``path_prefix`` optionally narrows to a folder inside the scope.
+    """
+    return _scoped().search(query, limit=limit, path_prefix=path_prefix)
 
 
-@mcp.tool()
+@_tool()
+def list_documents(prefix: str = "") -> list:
+    """List every readable page (title and path) in scope as a flat list.
+
+    ``prefix`` optionally restricts to a folder path inside the scope.
+    """
+    return _scoped().list_documents(prefix)
+
+
+@_tool()
 def get_document(
     path: str,
     format: str = "markdown",
@@ -225,7 +274,7 @@ def get_document(
     return payload
 
 
-@mcp.tool()
+@_tool()
 def get_document_meta(path: str) -> dict:
     """Return a document's metadata and outline without its body.
 
@@ -243,7 +292,7 @@ def get_document_meta(path: str) -> dict:
     return payload
 
 
-@mcp.tool()
+@_tool()
 def get_document_section(
     path: str,
     heading: str,
@@ -290,10 +339,7 @@ def _register_resources(server) -> None:
         @server.resource("docs://{path}")
         def read_document(path: str) -> str:
             """Read a documentation page inside this token's scope."""
-            document = _scoped().document(path)
-            if document is None:
-                raise ValueError(f"Document not found or out of scope: {path}")
-            return document.content
+            return _load(path).content
 
     except Exception:
         # Older/newer SDKs may not support this resource template; the tools

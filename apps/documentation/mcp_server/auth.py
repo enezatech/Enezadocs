@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import contextvars
+import logging
 
 from asgiref.sync import sync_to_async
+
+logger = logging.getLogger(__name__)
 
 _current_token_pk: contextvars.ContextVar = contextvars.ContextVar(
     "mcp_token_pk",
@@ -109,14 +112,17 @@ class BearerTokenMiddleware:
 
         token = await sync_to_async(resolve_token)(raw)
         if token is None:
+            logger.warning("MCP auth failed: bad token (prefix %s) for server %r", raw[:12], slug)
             await _send_error(send, 401, "Invalid or missing bearer token.")
             return
 
         server = await sync_to_async(_lookup_server)(slug)
         if server is None:
-            await _send_error(send, 404, "Unknown MCP server.")
+            logger.warning("MCP request for unknown or disabled server %r", slug)
+            await _send_error(send, 404, f"Unknown or disabled MCP server '{slug}'. Check the slug in the URL.")
             return
         if token.server_id != server.pk:
+            logger.warning("MCP token %s used on wrong server %r", raw[:12], slug)
             await _send_error(send, 401, "Invalid or missing bearer token.")
             return
 

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import dataclasses
+import difflib
 from typing import Optional
 
 from documentation.services.base import NavigationNode
 from documentation.services.documentation import DocumentationService
 from documentation.services.navigation import flatten
-from documentation.services.search import query_documents
+from documentation.services.search import add_snippets, query_documents
+
+MAX_SEARCH_LIMIT = 50
 
 
 @dataclasses.dataclass
@@ -27,6 +30,10 @@ def scope_for(token) -> Scope:
         prefix = (server.group.path or "").strip("/")
     elif server.section_id is not None:
         prefix = (server.section.path or "").strip("/")
+    else:
+        # Section/group nodes are SET_NULL on delete; the snapshot keeps the
+        # server from silently widening to the whole site.
+        prefix = (getattr(server, "scope_path", "") or "").strip("/")
     return Scope(
         server=server,
         site=server.site,
@@ -98,19 +105,67 @@ class ScopedDocumentation:
     def tree(self) -> list[NavigationNode]:
         return filter_tree(self.service.tree(), self.scope.prefix)
 
-    def search(self, query: str, limit: int = 20) -> list[dict]:
+    def search(self, query: str, limit: int = 20, path_prefix: str = "") -> list[dict]:
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            limit = 20
+        limit = max(1, min(limit, MAX_SEARCH_LIMIT))
+        allowed = self.allowed_paths()
+        sub = (path_prefix or "").strip("/")
+        if sub:
+            allowed = {path for path in allowed if in_scope(path, sub)}
         results = query_documents(
             self.scope.site.source,
             query,
-            allowed_paths=self.allowed_paths(),
-        )
-        return results[:limit]
+            allowed_paths=allowed,
+        )[:limit]
+        return add_snippets(self.scope.site.source, results, query)
+
+    def list_documents(self, prefix: str = "") -> list[dict]:
+        sub = (prefix or "").strip("/")
+        out = []
+        for node in flatten(self.tree()):
+            if node.type == "document" and in_scope(node.path, self.scope.prefix):
+                if not sub or in_scope(node.path, sub):
+                    out.append({"title": node.title, "path": node.path})
+        return out
+
+    def resolve(self, path: str) -> Optional[str]:
+        """Map a loosely written path to an in-scope document path, or ``None``."""
+        text = (path or "").strip()
+        if text.lower().startswith("docs://"):
+            text = text[7:]
+        text = text.strip().strip("/")
+        if text.lower().endswith(".md"):
+            text = text[:-3]
+        if not text:
+            return None
+        allowed = self.allowed_paths()
+        if text in allowed:
+            return text
+        mapped = self.service.resolve_url_path(text)
+        if mapped in allowed:
+            return mapped
+        lowered = text.lower()
+        for candidate in sorted(allowed):
+            if candidate.lower() == lowered:
+                return candidate
+        return None
+
+    def suggest(self, path: str, count: int = 5) -> list[str]:
+        text = (path or "").strip().strip("/").lower()
+        if text.endswith(".md"):
+            text = text[:-3]
+        lowered = {p.lower(): p for p in self.allowed_paths()}
+        close = difflib.get_close_matches(text, list(lowered), n=count, cutoff=0.4)
+        return [lowered[c] for c in close]
 
     def document(self, path: str):
-        path = (path or "").strip("/")
-        if path not in self.allowed_paths():
+        resolved = self.resolve(path)
+        if resolved is None:
             return None
-        return self.service.document(path)
+        return self.service.document(resolved)
 
     def get_scope_dict(self) -> dict:
         return {

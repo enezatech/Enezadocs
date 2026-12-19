@@ -561,7 +561,19 @@ class MCPServerAdmin(admin.ModelAdmin):
     list_filter = ("site", "enabled")
     search_fields = ("name", "slug", "site__name")
     prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("scope_path",)
     inlines = [MCPTokenInline]
+
+    def save_model(self, request, obj, form, change):
+        # Clearing section/group in the form deliberately widens the scope;
+        # a node deleted elsewhere keeps its ``scope_path`` snapshot instead.
+        if (
+            not obj.section_id
+            and not obj.group_id
+            and {"section", "group"} & set(form.changed_data)
+        ):
+            obj.scope_path = ""
+        super().save_model(request, obj, form, change)
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         form = super().get_form(request, obj=obj, change=change, **kwargs)

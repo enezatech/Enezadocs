@@ -664,6 +664,14 @@ class MCPServer(models.Model):
         verbose_name="group",
         help_text="Optional group node inside the section; empty grants the whole section.",
     )
+    scope_path = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        editable=False,
+        verbose_name="scope path",
+        help_text="Folder prefix snapshot. Keeps the scope fixed if the section/group node is deleted.",
+    )
     enabled = models.BooleanField(
         default=True,
         verbose_name="enabled",
@@ -684,6 +692,14 @@ class MCPServer(models.Model):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        node = self.group if self.group_id is not None else (
+            self.section if self.section_id is not None else None
+        )
+        if node is not None:
+            self.scope_path = (node.path or "").strip("/")
+        super().save(*args, **kwargs)
 
     def clean(self):
         super().clean()

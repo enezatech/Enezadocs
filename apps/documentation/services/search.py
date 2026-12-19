@@ -134,6 +134,33 @@ def query_documents(source, query, allowed_paths=None):
     return results
 
 
+def add_snippets(source, results, query, max_chars=300):
+    """Attach the best-matching chunk ``heading`` and ``snippet`` to each result."""
+    tokens = set(tokenize(query))
+    if not results or not tokens:
+        return results
+    paths = [item["path"] for item in results]
+    best = {}
+    try:
+        rows = DocumentationChunk.objects.filter(
+            source=source,
+            path__in=paths,
+        ).values_list("path", "heading", "content")
+        for path, heading, content in rows:
+            score = len(tokens & set(tokenize(content)))
+            if score and score > best.get(path, (0,))[0]:
+                best[path] = (score, heading, content)
+    except DatabaseError:
+        return results
+    for item in results:
+        found = best.get(item["path"])
+        if found:
+            text = re.sub(r"\s+", " ", found[2]).strip()
+            item["heading"] = found[1] or ""
+            item["snippet"] = text[:max_chars] + ("..." if len(text) > max_chars else "")
+    return results
+
+
 def _lexical_scores(source, tokens, documents, config):
     if not tokens:
         return {}
