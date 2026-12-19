@@ -147,6 +147,13 @@ class GitHubDocumentationSource(models.Model):
         blank=True,
         verbose_name="last commit sha",
     )
+    repo_private = models.BooleanField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="repository is private",
+        help_text="Detected from GitHub on sync. Private repositories import their nodes as private.",
+    )
 
     class Meta:
         verbose_name = "GitHub documentation source"

@@ -14,8 +14,10 @@ from documentation.services.search import parse_frontmatter
 
 try:  # mcp >= 2
     from mcp.server.mcpserver import MCPServer as _ServerClass
+    from mcp.server.mcpserver.exceptions import ToolError
 except ModuleNotFoundError:  # mcp < 2
     from mcp.server.fastmcp import FastMCP as _ServerClass
+    from mcp.server.fastmcp.exceptions import ToolError
 
 
 DEFAULT_MAX_CONTENT_CHARS = 40000
@@ -62,10 +64,10 @@ def _tool():
 mcp = create_server()
 
 
-def _scoped() -> ScopedDocumentation:
+def _scoped(check: bool = True) -> ScopedDocumentation:
     pk = current_token_pk()
     if pk is None:
-        raise RuntimeError("Unauthenticated MCP request.")
+        raise ToolError("Unauthenticated MCP request.")
     token = (
         MCPToken.objects.select_related(
             "server",
@@ -82,8 +84,13 @@ def _scoped() -> ScopedDocumentation:
         .first()
     )
     if token is None:
-        raise RuntimeError("Invalid or disabled MCP token.")
-    return ScopedDocumentation(scope_for(token))
+        raise ToolError("Invalid or disabled MCP token.")
+    scoped = ScopedDocumentation(scope_for(token))
+    if check:
+        error = scoped.availability_error()
+        if error:
+            raise ToolError(f"Documentation source unavailable: {error}")
+    return scoped
 
 
 def _default_max_chars() -> int:
@@ -151,7 +158,7 @@ def _load(path: str):
     if document is None:
         hint = scoped.suggest(path)
         extra = f" Did you mean: {', '.join(hint)}?" if hint else " Use search_docs or list_documents to find valid paths."
-        raise ValueError(f"Document not found or out of scope: {path}.{extra}")
+        raise ToolError(f"Document not found or out of scope: {path}.{extra}")
     return document
 
 
@@ -213,7 +220,7 @@ def _match_heading(headings: list[dict], heading: str):
 @_tool()
 def get_scope() -> dict:
     """Return the site, section, and group this MCP token can read."""
-    return _scoped().get_scope_dict()
+    return _scoped(check=False).get_scope_dict()
 
 
 @_tool()
@@ -259,7 +266,7 @@ def get_document(
     """
     content_format = (format or "markdown").strip().lower()
     if content_format not in CONTENT_FORMATS:
-        raise ValueError(
+        raise ToolError(
             f"Unsupported format '{format}'. Use one of: {', '.join(CONTENT_FORMATS)}."
         )
     document = _load(path)
@@ -312,7 +319,7 @@ def get_document_section(
     index = _match_heading(headings, heading)
     if index is None:
         available = ", ".join(item["text"] for item in headings) or "none"
-        raise ValueError(
+        raise ToolError(
             f"Heading '{heading}' not found in {path}. Available headings: {available}."
         )
     matched = headings[index]

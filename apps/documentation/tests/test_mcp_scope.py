@@ -82,3 +82,16 @@ class ClientConfigTests(TestCase):
         self.assertEqual(force_https("http://docs.example.com"), "https://docs.example.com")
         self.assertEqual(force_https("http://127.0.0.1:8000"), "http://127.0.0.1:8000")
         self.assertEqual(force_https("https://a.b"), "https://a.b")
+
+
+class AvailabilityTests(ScopedDocumentationTests):
+    def test_error_reported_when_source_failed(self):
+        source = self.site.source
+        source.last_sync_status = "error"
+        source.last_sync_error = "GitHub credentials are expired"
+        source.save()
+        Path(self.tmp.name, "Dev", "guide.md").unlink()
+        Path(self.tmp.name, "Other", "secret.md").unlink()
+        cache.clear()
+        scoped = self._scoped()
+        self.assertIn("expired", scoped.availability_error())

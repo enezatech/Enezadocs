@@ -6,7 +6,7 @@ import mimetypes
 import requests
 from django.conf import settings
 
-from .base import NavigationNode, NotFound, ProviderUnavailable
+from .base import NavigationNode, NotFound, ProviderAuthError, ProviderUnavailable
 from .navigation import build_tree_from_paths
 
 
@@ -42,11 +42,37 @@ class GitHubClient:
             resp = requests.get(url, headers=self._headers(), timeout=15)
         except requests.RequestException as exc:
             raise ProviderUnavailable(str(exc)) from exc
+        repo = f"{self.config.owner}/{self.config.repository}"
+        if resp.status_code == 401:
+            raise ProviderAuthError(
+                f"GitHub credentials are expired or invalid (HTTP 401) for {repo}. "
+                "Generate a new token on GitHub, update the GitHub credential in "
+                "the admin, then run Sync again.",
+            )
+        if resp.status_code in (403, 429):
+            if resp.headers.get("X-RateLimit-Remaining") == "0" or resp.status_code == 429:
+                raise ProviderUnavailable(
+                    f"GitHub rate limit reached for {repo}. Retry later or "
+                    "configure a GitHub credential.",
+                )
+            raise ProviderAuthError(
+                f"GitHub denied access (HTTP 403) to {repo}. The token may be "
+                "expired, revoked, or lacks permission (needs repo read access).",
+            )
         if resp.status_code == 404:
-            raise NotFound(f"GitHub API 404: {url}")
+            raise NotFound(
+                f"GitHub returned 404 for {repo} ({url}). The repository, branch or "
+                "path does not exist, or the credential has no access to this "
+                "private repository (check that the token has not expired).",
+            )
         if resp.status_code >= 400:
-            raise ProviderUnavailable(f"GitHub API {resp.status_code}")
+            raise ProviderUnavailable(f"GitHub API {resp.status_code} for {repo}")
         return resp
+
+    def get_repo_private(self) -> bool:
+        cfg = self.config
+        data = self._get(f"{self.base}/repos/{cfg.owner}/{cfg.repository}").json()
+        return bool(data.get("private"))
 
     def get_tree(self) -> list[str]:
         cfg = self.config

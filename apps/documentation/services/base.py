@@ -8,6 +8,10 @@ class ProviderUnavailable(Exception):
     pass
 
 
+class ProviderAuthError(ProviderUnavailable):
+    """The provider rejected our credentials (expired, revoked or missing)."""
+
+
 class NotFound(Exception):
     pass
 

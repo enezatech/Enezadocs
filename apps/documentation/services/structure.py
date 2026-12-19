@@ -134,7 +134,35 @@ def build_structure_tree(
     return convert(children_of.get(None, []))
 
 
-def rebuild_from_provider_tree(site, tree) -> int:
+def default_access_for_source(source) -> str:
+    """Access level new section/group nodes get for ``source``.
+
+    Nodes from a private GitHub repository are private. The visibility is read
+    from the GitHub API and remembered; if it cannot be determined (for
+    example the credential expired) the stored value is used, and an unknown
+    one fails closed to private.
+    """
+    from .github import GitHubClient
+
+    if source.source_type != "GITHUB":
+        return "public"
+    try:
+        github = source.github
+    except Exception:
+        return "public"
+    try:
+        private = GitHubClient(github).get_repo_private()
+        if github.repo_private != private:
+            github.repo_private = private
+            github.save(update_fields=["repo_private"])
+    except Exception:
+        private = github.repo_private
+        if private is None:
+            private = True
+    return PRIVATE if private else "public"
+
+
+def rebuild_from_provider_tree(site, tree, access=None) -> int:
     """Rebuild a site's section/group rows from a provider folder tree.
 
     Top-level provider folders become sections; any deeper folder becomes a
@@ -143,6 +171,8 @@ def rebuild_from_provider_tree(site, tree) -> int:
     """
     from documentation.models import DocumentationNode
 
+    if access is None:
+        access = default_access_for_source(site.source)
     DocumentationNode.objects.filter(site=site).delete()
     counter = 0
 
@@ -160,6 +190,7 @@ def rebuild_from_provider_tree(site, tree) -> int:
                 title=node.title,
                 path=(node.path or "").strip("/"),
                 order=order,
+                access=access,
             )
             row.save()
             counter += 1

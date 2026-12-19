@@ -5,7 +5,7 @@ import posixpath
 from django.conf import settings
 from django.core.cache import cache
 
-from .base import DocumentationDocument, ProviderUnavailable
+from .base import DocumentationDocument, NotFound, ProviderUnavailable
 from .factory import get_provider
 from .markdown import MarkdownRenderer
 from .navigation import docs_first, flatten, slugify_path, title_from_name
@@ -48,6 +48,7 @@ class DocumentationService:
         self._tree_cache: dict[str, list] = {}
         self._raw_cache: dict[str, str | None] = {}
         self._provider_tree_cache = None
+        self.provider_error: str = ""
         self._url_map_cache: dict[str, str] | None = None
         self._page_meta_cache: dict[str, tuple] | None = None
 
@@ -111,7 +112,8 @@ class DocumentationService:
         else:
             try:
                 tree = self.provider.get_tree()
-            except ProviderUnavailable:
+            except (ProviderUnavailable, NotFound) as exc:
+                self.provider_error = str(exc)
                 self._tree_cache[scope] = []
                 return []
             if not authenticated:
@@ -119,7 +121,7 @@ class DocumentationService:
 
                 tree = filter_public_documents(tree, self._is_private_document)
         tree = docs_first(tree)
-        if self._use_cache:
+        if self._use_cache and not self.provider_error:
             cache.set(key, tree, settings.DOCS_CACHE_TREE_TTL)
         self._tree_cache[scope] = tree
         return tree
@@ -139,7 +141,8 @@ class DocumentationService:
             return self._provider_tree_cache
         try:
             self._provider_tree_cache = self.provider.get_tree()
-        except Exception:
+        except Exception as exc:
+            self.provider_error = str(exc)
             self._provider_tree_cache = []
         return self._provider_tree_cache
 

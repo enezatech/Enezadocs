@@ -171,6 +171,26 @@ class ScopedDocumentation:
             return None
         return self.service.document(resolved)
 
+    def source_status(self) -> dict:
+        source = self.scope.site.source
+        last = getattr(source, "last_sync_at", None)
+        return {
+            "sync_status": source.last_sync_status,
+            "sync_error": source.last_sync_error or "",
+            "last_sync_at": last.isoformat() if last else None,
+        }
+
+    def availability_error(self) -> str:
+        """Why no documents can be served (expired credentials, ...), or ``""``."""
+        if self.paths():
+            return ""
+        error = self.service.provider_error
+        if not error:
+            source = self.scope.site.source
+            if source.last_sync_status == "error":
+                error = source.last_sync_error or ""
+        return error
+
     def get_scope_dict(self) -> dict:
         return {
             "server": {
@@ -187,4 +207,6 @@ class ScopedDocumentation:
             "group": _node_summary(self.scope.group),
             "allow_private": self.scope.allow_private,
             "prefix": self.scope.prefix,
+            "source": self.source_status(),
+            "document_count": len(self.paths()),
         }
